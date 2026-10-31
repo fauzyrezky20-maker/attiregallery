@@ -9,6 +9,7 @@ import { BizError } from "@/lib/orders";
 import { fmtDate, fmtDateTime, parseLocalDateTime, rupiah, str, toInt, todayStr } from "@/lib/utils";
 import { METHOD_LABEL } from "@/components/status-badge";
 import { parseDate, parseFinanceCsv } from "@/lib/finance-import";
+import { topUpDeposit } from "@/lib/orders";
 
 const MAX_AMOUNT = 100_000_000;
 
@@ -246,4 +247,27 @@ export const editPaymentAction = safeAction(async (fd) => {
   await logEdit("pembayaran", id, "ubah", user.name, `Pesanan #${old.orderId.slice(0, 8)} · ${changes}`);
   revalidatePath("/", "layout");
   return { ok: `Pembayaran diperbarui. ${changes}.` };
+});
+
+/**
+ * Hapus pembayaran pesanan yang DIBATALKAN dari laporan (mis. DP dikembalikan ke pelanggan).
+ * Pembayaran ditandai "gagal" sehingga tidak dihitung lagi; bayar pakai saldo tabungan dikembalikan ke saldo.
+ */
+export const voidPaymentAction = safeAction(async (fd) => {
+  const user = await requireOwner();
+  const id = String(fd.get("id"));
+  const { payments, orders } = schema;
+  const p = await db.query.payments.findFirst({ where: eq(payments.id, id) });
+  if (!p) throw new BizError("Data pembayaran tidak ditemukan.");
+  const order = await db.query.orders.findFirst({ where: eq(orders.id, p.orderId) });
+  if (!order) throw new BizError("Pesanan tidak ditemukan.");
+  if (order.status !== "dibatalkan") throw new BizError("Hanya pembayaran dari pesanan yang dibatalkan yang bisa dihapus dari laporan. Batalkan pesanannya dulu.");
+  if (p.status !== "lunas") return { ok: "Pembayaran ini sudah tidak dihitung di laporan." };
+  await db.transaction(async (tx) => {
+    await tx.update(payments).set({ status: "gagal", note: [p.note, "Dihapus dari laporan (pesanan dibatalkan)"].filter(Boolean).join(" · ") }).where(eq(payments.id, id)).run();
+    if (p.method === "tabungan") await topUpDeposit(tx, order.customerId, p.amount, `Pengembalian, pesanan #${order.id.slice(0, 8)} dibatalkan`);
+  });
+  await logEdit("pembayaran", id, "hapus", user.name, `Pesanan #${order.id.slice(0, 8)} dibatalkan · ${p.paidAt ? fmtDateTime(p.paidAt) : ""} · ${METHOD_LABEL[p.method]} · ${rupiah(p.amount)}${p.method === "tabungan" ? " (dikembalikan ke saldo tabungan)" : ""}`);
+  revalidatePath("/", "layout");
+  return { ok: `Pembayaran ${rupiah(p.amount)} dihapus dari laporan.${p.method === "tabungan" ? " Saldo tabungan pelanggan dikembalikan." : ""}` };
 });

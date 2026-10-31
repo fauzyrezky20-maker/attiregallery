@@ -16,6 +16,7 @@ import { calcFine } from "@/lib/pricing";
 import { waLink } from "@/lib/catalog";
 import { fmtDate, fmtDateTime, rupiah, todayStr } from "@/lib/utils";
 import { addPaymentAction, cancelAction, pickupAction, returnAction, updateOrderAction } from "../actions";
+import { voidPaymentAction } from "../../laporan/actions";
 import { confirmPaymentAction } from "../../pembayaran/actions";
 
 export default async function OrderDetailPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ info?: string }> }) {
@@ -113,6 +114,9 @@ export default async function OrderDetailPage({ params, searchParams }: { params
                         <TD><StatusBadge status={p.status} /></TD>
                         <TD>{p.proofUrl ? <a className="text-primary hover:underline" href={p.proofUrl} target="_blank">Lihat</a> : "-"}</TD>
                         <TD className="text-right">
+                          {p.status === "lunas" && order.status === "dibatalkan" && user.role === "pemilik" && (
+                            <ActionForm action={voidPaymentAction} confirm="Hapus pembayaran ini dari laporan keuangan? (mis. DP sudah dikembalikan ke pelanggan)"><input type="hidden" name="id" value={p.id} /><SubmitButton size="sm" variant="outline" className="text-destructive">Hapus dari laporan</SubmitButton></ActionForm>
+                          )}
                           {p.status === "pending" && canPay && (
                             <div className="flex justify-end gap-2">
                               {p.method === "qris" && <Button asChild size="sm" variant="outline"><Link href={`/pembayaran/${p.id}/qris`}>QRIS</Link></Button>}
@@ -169,6 +173,9 @@ export default async function OrderDetailPage({ params, searchParams }: { params
                 </ActionForm>
               )}
               {(order.status === "selesai" || order.status === "dibatalkan") && <p className="text-sm text-muted-foreground">Pesanan sudah {order.status}.</p>}
+              {order.status === "dibatalkan" && d.payments.some((p) => p.status === "lunas") && (
+                <p className="text-sm text-muted-foreground">Pembayaran pesanan ini masih dihitung di laporan keuangan. Kalau uangnya dikembalikan ke pelanggan, pemilik bisa menekan <b>Hapus dari laporan</b> di daftar pembayaran.</p>
+              )}
             </CardContent>
           </Card>
 

@@ -11,7 +11,7 @@ import { db, schema } from "@/db";
 import { IncomeCategory } from "./income-category";
 import { financeReport } from "@/lib/reports";
 import { fmtDate, todayStr } from "@/lib/utils";
-import { addExpenseAction, addIncomeAction, deleteExpenseAction, deleteIncomeAction, importFinanceAction } from "./actions";
+import { addExpenseAction, addIncomeAction, deleteExpenseAction, deleteIncomeAction, importFinanceAction, voidPaymentAction } from "./actions";
 import { PeriodForm } from "./period-form";
 import { readPeriod, type ReportSearch } from "./params";
 import { EditExpenseCard, EditIncomeCard, EditLink, EditLog, EditPaymentCard, readEdit } from "./edit-forms";
@@ -34,7 +34,6 @@ export default async function LaporanPage({ searchParams }: { searchParams: Prom
   const customerNames = customerRows.map((c) => c.name);
   const qs = `dari=${from}&sampai=${to}`;
   const base = `periode=kustom&${qs}`;
-  const editBtn = (kind: "pemasukan" | "pengeluaran" | "pembayaran") => owner ? (id: string) => <EditLink base={base} kind={kind} id={id} /> : undefined;
   // Saat melihat bulan lain (mis. September), tanggal isian otomatis ikut bulan itu.
   const today = todayStr();
   const entryDate = today >= from && today <= to ? today : from;
@@ -74,7 +73,17 @@ export default async function LaporanPage({ searchParams }: { searchParams: Prom
         <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
           <div className="grid content-start gap-6">
             <IncomeByMethod r={r} />
-            <SalesTable r={r} actions={editBtn("pembayaran")} />
+            <SalesTable
+              r={r}
+              actions={owner ? (id) => (
+                <div className="flex justify-end">
+                  <EditLink base={base} kind="pembayaran" id={id} />
+                  {r.sales.find((x) => x.id === id)?.orderStatus === "dibatalkan" && (
+                    <ActionForm action={voidPaymentAction} confirm="Hapus pembayaran pesanan yang dibatalkan ini dari laporan?"><input type="hidden" name="id" value={id} /><SubmitButton size="sm" variant="ghost" className="text-destructive">Hapus</SubmitButton></ActionForm>
+                  )}
+                </div>
+              ) : undefined}
+            />
             <ManualIncomeTable
               r={r}
               actions={(id) => (

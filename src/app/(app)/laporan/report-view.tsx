@@ -80,7 +80,7 @@ export function SalesTable({ r, links = true, actions }: { r: R; links?: boolean
                 <TR key={x.id}>
                   <TD className="whitespace-nowrap">{fmtDateTime(x.paidAt)}</TD>
                   <TD>{links ? <Link className="font-mono text-xs text-primary hover:underline" href={`/pesanan/${x.orderId}`}>#{x.orderId.slice(0, 8)}</Link> : `#${x.orderId.slice(0, 8)}`}</TD>
-                  <TD>{x.customer}</TD>
+                  <TD>{x.customer}{x.orderStatus === "dibatalkan" && <div className="text-xs font-medium text-destructive">Pesanan dibatalkan</div>}</TD>
                   <TD>{x.category ?? "Sewa"}{x.items && <div className="text-xs text-muted-foreground">{x.items}</div>}</TD>
                   <TD>{METHOD_LABEL[x.method]}</TD>
                   <TD className="text-right">{rupiah(x.amount)}</TD>
