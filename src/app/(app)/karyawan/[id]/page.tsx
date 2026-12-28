@@ -71,7 +71,7 @@ export default async function KaryawanDetail({ params }: { params: Promise<{ id:
           <CardContent>
             {recent.length === 0 ? <p className="text-sm text-muted-foreground">Belum ada catatan absensi.</p> : (
               <ul className="divide-y text-sm">
-                {recent.map((a) => <li key={a.id} className="flex justify-between py-2"><span>{fmtDate(a.date)} · {fmtTime(a.checkIn)} – {fmtTime(a.checkOut)}{a.note ? ` · ${a.note}` : ""}</span><StatusBadge status={a.status} /></li>)}
+                {recent.map((a) => <li key={a.id} className="flex justify-between py-2"><span>{fmtDate(a.date)} · {fmtTime(a.checkIn)} – {fmtTime(a.checkOut)}{a.note ? ` · ${a.note}` : ""}{a.jobdesk ? <span className="block text-muted-foreground">Jobdesk: {a.jobdesk}</span> : null}</span><StatusBadge status={a.status} /></li>)}
               </ul>
             )}
           </CardContent>

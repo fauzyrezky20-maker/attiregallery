@@ -318,6 +318,8 @@ export const attendances = sqliteTable(
     note: text("note"),
     /** Foto karyawan saat check-in (bukti hadir) */
     photoUrl: text("photo_url"),
+    /** Jobdesk / pekerjaan yang dikerjakan hari itu */
+    jobdesk: text("jobdesk"),
     createdAt: createdAt(),
   },
   (t) => [uniqueIndex("attendance_emp_date_uq").on(t.employeeId, t.date)],
