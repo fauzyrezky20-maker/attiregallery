@@ -6,16 +6,22 @@ import { StatusBadge } from "@/components/status-badge";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input, Select } from "@/components/ui/input";
+import { Field, Input, Select, Textarea } from "@/components/ui/input";
 import { Empty, Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { getAllowedMenus, requireUser } from "@/lib/session";
 import { resolvePeriod } from "@/lib/reports";
-import { diffDays, fmtDate, fmtTime, todayStr } from "@/lib/utils";
-import { attendancePhotoAction, checkInAction, checkOutAction, setAttendanceStatusAction } from "./actions";
+import { diffDays, fmtDate, fmtTime, todayStr, TZ } from "@/lib/utils";
+import { attendancePhotoAction, checkInAction, checkOutAction, manualAttendanceAction, setAttendanceStatusAction } from "./actions";
 
 const { attendances: a, employees: e } = schema;
 
-export default async function AbsensiPage({ searchParams }: { searchParams: Promise<{ dari?: string; sampai?: string }> }) {
+/** Jam "HH:MM" (WIB) untuk nilai awal input type="time". */
+function hhmm(d: Date | null | undefined) {
+  if (!d) return "";
+  return new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: TZ }).format(d);
+}
+
+export default async function AbsensiPage({ searchParams }: { searchParams: Promise<{ dari?: string; sampai?: string; ubah?: string }> }) {
   const user = await requireUser("absensi");
   const sp = await searchParams;
   const canAll = (await getAllowedMenus(user.role)).includes("karyawan");
@@ -35,6 +41,9 @@ export default async function AbsensiPage({ searchParams }: { searchParams: Prom
   });
   const photos = range.filter((r) => r.photoUrl).sort((x, y) => (y.checkIn?.getTime() ?? 0) - (x.checkIn?.getTime() ?? 0) || y.date.localeCompare(x.date));
   const nameOf = new Map(emps.map((x) => [x.id, x.name]));
+  const editing = sp.ubah ? (await db.query.attendances.findFirst({ where: eq(a.id, sp.ubah) })) : undefined;
+  const edit = editing && ids.has(editing.employeeId) ? editing : undefined;
+  const history = [...range].sort((x, y) => y.date.localeCompare(x.date) || (nameOf.get(x.employeeId) ?? "").localeCompare(nameOf.get(y.employeeId) ?? ""));
   const totalDays = diffDays(from, (to < today ? to : today)) + 1;
 
   return (
@@ -64,12 +73,14 @@ export default async function AbsensiPage({ searchParams }: { searchParams: Prom
                         <p className="text-sm text-muted-foreground">
                           {r ? <><StatusBadge status={r.status} /> {r.checkIn && `Masuk ${fmtTime(r.checkIn)}`}{r.checkOut && ` · Keluar ${fmtTime(r.checkOut)}`}{r.note && ` · ${r.note}`}</> : "Belum absen"}
                         </p>
+                        {r?.jobdesk && <p className="text-sm"><span className="text-muted-foreground">Jobdesk:</span> {r.jobdesk}</p>}
                         </div>
                       </div>
                       <div className="flex flex-wrap items-start gap-2">
                         {!r?.checkIn && (
                           <ActionForm action={checkInAction} className="flex flex-wrap items-center gap-2">
                             <input type="hidden" name="employeeId" value={emp.id} />
+                            <Input name="jobdesk" placeholder="Jobdesk hari ini" className="h-8 w-44 text-sm" />
                             <label className="text-xs text-muted-foreground">Foto karyawan <Input type="file" name="photo" accept="image/*" className="h-8 w-52 py-1 text-xs" /></label>
                             <SubmitButton size="sm">Check-in</SubmitButton>
                           </ActionForm>
@@ -96,6 +107,40 @@ export default async function AbsensiPage({ searchParams }: { searchParams: Prom
             )}
           </CardContent>
         </Card>
+        <Card id="isi-absensi">
+          <CardHeader>
+            <CardTitle>{edit ? "Ubah absensi" : "Isi absensi"}</CardTitle>
+            <CardDescription>
+              {edit ? `${nameOf.get(edit.employeeId)}, ${fmtDate(edit.date)}. ` : ""}Pilih tanggal dan jam sendiri (boleh hari yang sudah lewat), lalu tulis jobdesk. Bila tanggal itu sudah ada absensinya, datanya diganti.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            {emps.length === 0 ? <Empty>{canAll ? "Belum ada karyawan aktif." : "Akun Anda belum terhubung dengan data karyawan."}</Empty> : (
+              <ActionForm key={edit?.id ?? "baru"} action={manualAttendanceAction} resetOnSuccess={!edit} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                <Field label="Karyawan">
+                  <Select name="employeeId" defaultValue={edit?.employeeId ?? emps[0].id} required>
+                    {emps.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+                  </Select>
+                </Field>
+                <Field label="Tanggal"><Input type="date" name="date" defaultValue={edit?.date ?? today} max={today} required /></Field>
+                <Field label="Jam masuk"><Input type="time" name="checkIn" defaultValue={edit ? hhmm(edit.checkIn) : ""} /></Field>
+                <Field label="Jam keluar (boleh kosong)"><Input type="time" name="checkOut" defaultValue={edit ? hhmm(edit.checkOut) : ""} /></Field>
+                <Field label="Status">
+                  <Select name="status" defaultValue={edit?.status ?? "hadir"}>{ATTENDANCE_STATUS.map((s) => <option key={s} value={s}>{s[0].toUpperCase() + s.slice(1)}</option>)}</Select>
+                </Field>
+                <Field label="Keterangan"><Input name="note" placeholder="Opsional" defaultValue={edit?.note ?? ""} /></Field>
+                <Field label="Foto (opsional)" className="sm:col-span-2"><Input type="file" name="photo" accept="image/*" /></Field>
+                <Field label="Jobdesk" className="sm:col-span-2 lg:col-span-4">
+                  <Textarea name="jobdesk" rows={3} placeholder="Contoh: setrika & gantung 10 kebaya, layani fitting 2 pelanggan, packing pesanan" defaultValue={edit?.jobdesk ?? ""} />
+                </Field>
+                <div className="flex flex-wrap gap-2 sm:col-span-2 lg:col-span-4">
+                  <SubmitButton>{edit ? "Simpan perubahan" : "Simpan absensi"}</SubmitButton>
+                  {edit && <Button asChild variant="outline"><a href="/absensi#isi-absensi">Batal</a></Button>}
+                </div>
+              </ActionForm>
+            )}
+          </CardContent>
+        </Card>
         <Card>
           <CardHeader>
             <CardTitle>Rekap absensi</CardTitle>
@@ -113,6 +158,25 @@ export default async function AbsensiPage({ searchParams }: { searchParams: Prom
                 {rekap.map((r) => <TR key={r.emp.id}><TD className="font-medium">{r.emp.name}</TD>{ATTENDANCE_STATUS.map((s) => <TD key={s} className="text-right">{r.count[s]}</TD>)}<TD className="text-right">{r.hours} jam</TD></TR>)}
               </TBody>
             </Table>
+            <p className="mb-2 mt-6 text-sm font-semibold">Riwayat absensi &amp; jobdesk ({history.length})</p>
+            {history.length === 0 ? <p className="text-sm text-muted-foreground">Belum ada absensi di periode ini.</p> : (
+              <Table>
+                <THead><TR><TH>Tanggal</TH><TH>Karyawan</TH><TH>Status</TH><TH>Masuk</TH><TH>Keluar</TH><TH>Jobdesk</TH><TH></TH></TR></THead>
+                <TBody>
+                  {history.map((r) => (
+                    <TR key={r.id}>
+                      <TD className="whitespace-nowrap">{fmtDate(r.date)}</TD>
+                      <TD className="font-medium">{nameOf.get(r.employeeId)}</TD>
+                      <TD><StatusBadge status={r.status} /></TD>
+                      <TD>{r.checkIn ? fmtTime(r.checkIn) : "–"}</TD>
+                      <TD>{r.checkOut ? fmtTime(r.checkOut) : "–"}</TD>
+                      <TD className="min-w-48 whitespace-pre-line text-sm">{r.jobdesk ?? <span className="text-muted-foreground">–</span>}{r.note && <span className="block text-muted-foreground">{r.note}</span>}</TD>
+                      <TD><a href={`/absensi?${new URLSearchParams({ ...(sp.dari && sp.sampai ? { dari: sp.dari, sampai: sp.sampai } : {}), ubah: r.id })}#isi-absensi`} className="text-sm text-primary underline-offset-4 hover:underline">Ubah</a></TD>
+                    </TR>
+                  ))}
+                </TBody>
+              </Table>
+            )}
             <p className="mb-2 mt-6 text-sm font-semibold">Foto absensi ({photos.length})</p>
             {photos.length === 0 ? <p className="text-sm text-muted-foreground">Belum ada foto di periode ini.</p> : (
               <div className="grid grid-cols-3 gap-3 sm:grid-cols-5 lg:grid-cols-8">
