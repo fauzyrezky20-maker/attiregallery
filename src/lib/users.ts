@@ -1,6 +1,6 @@
 import "server-only";
 import { hashPassword } from "better-auth/crypto";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { Role } from "@/db/schema";
 
@@ -22,10 +22,11 @@ export async function createLoginUser(input: { name: string; email: string; pass
 export async function setUserPassword(userId: string, password: string) {
   if (password.length < 6) throw new Error("Kata sandi minimal 6 karakter.");
   const hash = await hashPassword(password);
-  await db
-    .update(schema.accounts)
-    .set({ password: hash })
-    .where(eq(schema.accounts.userId, userId));
+  const cred = and(eq(schema.accounts.userId, userId), eq(schema.accounts.providerId, "credential"));
+  const existing = await db.query.accounts.findFirst({ where: cred });
+  // Akun tanpa baris "credential" (mis. data lama) dibuatkan supaya bisa login dengan sandi.
+  if (existing) await db.update(schema.accounts).set({ password: hash, updatedAt: new Date() }).where(cred);
+  else await db.insert(schema.accounts).values({ accountId: userId, providerId: "credential", userId, password: hash });
 }
 
 export async function hasAnyUser() {

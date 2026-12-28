@@ -18,13 +18,17 @@ export function LoginForm() {
     setLoading(true);
     setError(null);
     const { error } = await authClient.signIn.email({
-      email: String(fd.get("email")),
-      password: String(fd.get("password")),
+      email: String(fd.get("email") ?? "").trim().toLowerCase(),
+      password: String(fd.get("password") ?? ""),
       rememberMe: true,
     });
     setLoading(false);
     if (error) {
-      setError("Email atau kata sandi salah.");
+      // Tampilkan sebab yang sebenarnya, bukan selalu "salah sandi".
+      if (error.status === 429) setError("Terlalu banyak percobaan masuk. Tunggu 1 menit, lalu coba lagi.");
+      else if (error.code === "FAILED_TO_CREATE_SESSION") setError("Akun ini berstatus tidak aktif di menu Karyawan. Minta pemilik mengaktifkannya.");
+      else if (error.status === 401 || error.code === "INVALID_EMAIL_OR_PASSWORD") setError("Email atau kata sandi salah. Cek huruf besar/kecil, dan pastikan browser tidak mengisi sandi lama secara otomatis.");
+      else setError(`Gagal masuk${error.status ? ` (kode ${error.status})` : ""}: ${error.message ?? "coba muat ulang halaman"}.`);
       return;
     }
     router.replace("/");

@@ -39,6 +39,8 @@ async function resetAction(fd: FormData) {
   const owner = await db.query.users.findFirst({ where: eq(schema.users.role, "pemilik"), orderBy: asc(schema.users.createdAt) });
   if (!owner) redirect("/setup");
   await setUserPassword(owner.id, password);
+  // Pastikan akun pemilik tidak terkunci status "tidak aktif" di menu Karyawan.
+  await db.update(schema.employees).set({ status: "aktif" }).where(eq(schema.employees.userId, owner.id));
   await db.delete(schema.sessions).where(eq(schema.sessions.userId, owner.id)); // keluarkan dari semua perangkat
   redirect(`/setup/reset?ok=${encodeURIComponent(owner.email)}`);
 }
